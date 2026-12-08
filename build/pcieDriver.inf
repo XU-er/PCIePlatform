@@ -1,0 +1,81 @@
+; pcieDriver.inf —— 平台化基座驱动（KMDF 1.15）
+;
+; 与原厂 INF 的差异（见 docs/notes 与旧仓 AGENTS.md）：
+;   * 服务名沿用 PCIE，避免与既有安装冲突
+;   * 只保留 PCI\VEN_1172&DEV_0004（Altera 硬核 PCIe 默认 ID，各产品一致）
+;   * DriverVer 用平台线新版本号 4.0.0.0，首次安装前请与发布流程确认
+;
+; 用法（测试签名流程见 build\sign-test.ps1）：
+;   pnputil /add-driver build\pcieDriver.inf /install
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Ultrasound Device
+ClassGuid   = {5AC5C75A-3343-4B92-834D-3B9887C69B08}
+Provider    = %ProviderName%
+CatalogFile = pcieDriver.cat
+DriverVer   = 12/02/2026,4.2.1202.1010
+PnpLockdown = 1
+
+[ClassInstall32]
+AddReg = PcieClassAddReg
+
+[PcieClassAddReg]
+HKR,,,%REG_SZ%,"Ultrasound Device"
+HKR,,Icon,,"-7"
+HKR,,DeviceCharacteristics,%REG_DWORD%,0x100
+HKR,,Security,,"D:P(A;;GR;;;WD)(A;;GA;;;SY)(A;;GA;;;BA)"
+
+[DestinationDirs]
+DefaultDestDir = 12
+
+[Manufacturer]
+%ManufacturerName% = Wisonic, NTamd64
+
+[Wisonic.NTamd64]
+%DeviceDesc% = PcieDriver_Install, PCI\VEN_1172&DEV_0004
+
+[PcieDriver_Install.NT]
+CopyFiles = PcieDriver_CopyFiles
+
+[PcieDriver_Install.NT.Hw]
+AddReg = PcieDriver_HwReg
+
+[PcieDriver_HwReg]
+; 打开总线主控与内存空间访问（FPGA BAR0 需要）
+HKR,,                        ,0x00010001,0x00000000
+
+[PcieDriver_Install.NT.Services]
+AddService = PCIE, %SPSVCINST_ASSOCSERVICE%, PcieDriver_Service
+
+[PcieDriver_Install.NT.Wdf]
+KmdfService = PCIE, PcieDriver_Kmdf
+
+[PcieDriver_Kmdf]
+KmdfLibraryVersion = 1.15
+
+[PcieDriver_Service]
+DisplayName   = %ServiceDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %12%\pcieDriver.sys
+
+[PcieDriver_CopyFiles]
+pcieDriver.sys
+
+[SourceDisksFiles]
+pcieDriver.sys = 1,
+
+[SourceDisksNames]
+1 = %DiskDesc%,,,""
+
+[Strings]
+REG_SZ                = 0x00000000
+REG_DWORD             = 0x00010001
+SPSVCINST_ASSOCSERVICE = 0x00000002
+ProviderName     = "Wisonic"
+ManufacturerName = "Wisonic"
+DeviceDesc       = "Wisonic PCIe Acquisition Controller"
+ServiceDesc      = "Wisonic PCIe Driver (pa33 variant)"
+DiskDesc         = "Wisonic PCIe Driver Installation Disk"

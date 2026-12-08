@@ -1,0 +1,186 @@
+================================================================================
+  下一步命令 —— 基座已装好，接着装域驱动并自检
+  2026-11-19 11:20   对应日志：log52.txt
+================================================================================
+
+  log52 已确认（不需要再重复）：
+      [ok] present in LocalMachine\Root          <- 证书信任已建立
+      [ok] present in LocalMachine\TrustedPublisher
+      [ok] catalog signature Valid
+      已成功添加驱动程序程序包。发布名称: oem32.inf
+      Status : OK    Problem : CM_PROB_NONE
+      Length : （大小随构建变化）                              <- 本轮新构建
+
+  现在的状态：**基座（pcieDriver.sys）已经装好并在跑。**
+  还差 6 个域驱动 + 自检 + 看黑匣子。
+
+  >>> 下面【第 1 步】开始做，不用看别的文件。<<<
+
+
+================================================================================
+【第 1 步】装 6 个域驱动（一条一条装，复制整段执行）
+================================================================================
+
+  必须是管理员 PowerShell。
+
+  cd C:\pcie-pkg
+  foreach ($d in 'pcieUpload','pcieDma','pcieUart','pcieCtrl','pcieProbe','pcieInfo') {
+      Write-Host "`n===== $d =====" -ForegroundColor Cyan
+      powershell -ExecutionPolicy Bypass -File .\install-domain.ps1 -Name $d
+  }
+
+  每个域驱动期望看到：
+      [ok] pcieUpload is RUNNING
+
+  6 个都 RUNNING 才算成功。
+
+  **如果没有 RUNNING**，把那一个的完整输出发回来。
+
+  装完**需要重启**（内核驱动，替换镜像后必须重启才生效）：
+
+      Restart-Computer
+
+  ---------------------------------------------------------------------
+  如果你想先确认域驱动装对了、暂不重启，也可以先跑这个看状态：
+
+      Get-Service pcieUpload,pcieDma,pcieUart,pcieCtrl,pcieProbe,pcieInfo |
+          Select-Object Name,Status | Format-Table -AutoSize
+
+  期望 6 个都是 Running。
+  ---------------------------------------------------------------------
+
+
+================================================================================
+【第 2 步】重启后：确认基座 + 域驱动都正常
+================================================================================
+
+  # 2.1 基座
+  Get-PnpDevice -PresentOnly | Where-Object InstanceId -like "*VEN_1172*" |
+      Format-List InstanceId,Status,Problem
+  Get-Item C:\Windows\System32\drivers\pcieDriver.sys | Select-Object Length
+
+  【怎么确认版本】看注册表里的 **BuildStamp**（构建日期戳）：
+
+      powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1 |
+          Select-Object -First 1
+
+      形如 "BuildStamp  : 0x20261119" = 2026-11-19 的构建。
+      **不要用 .sys 的字节数判断版本** —— 它每次构建都不同。
+
+  期望：Status=OK  Problem=CM_PROB_NONE  Length=（大小随构建变化）
+
+  # 2.2 域驱动（6 个都应是 Running）
+  Get-Service pcieUpload,pcieDma,pcieUart,pcieCtrl,pcieProbe,pcieInfo |
+      Select-Object Name,Status | Format-Table -AutoSize
+
+  # 2.3 域驱动的 .sys 落在本地固定目录
+  Get-ChildItem C:\ProgramData\PciePlatform\domains -File | Select-Object Name,Length
+
+  期望 6 个 .sys 在这里（这是稳定路径，重启后仍然在）。
+
+
+================================================================================
+【第 3 步】自检（两个程序）
+================================================================================
+
+  cd G:\PciePlatform-pa33-20261104\tools
+
+  .\basetest.exe
+  .\uploadtest.exe
+
+  期望：
+      == 结果：pass=100 fail=0 ==
+      == 结果：pass=11  fail=0 ==
+
+  **无探头、无图像时，以下现象是正常的，不用报错：**
+      - 上传读回返回 31（STATUS_UNSUCCESSFUL）—— 硬件没在采集
+      - 黑匣子槽 16（isr: count）为 0 —— 硬件没拉中断线
+
+  如果 basetest 出现 fail>0，把完整输出发回来。
+
+
+================================================================================
+【第 4 步】看黑匣子（48 槽诊断）
+================================================================================
+
+  powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1
+
+  关键槽位：
+
+    槽 16  isr: count            中断进入次数
+    槽 17  dpc: count            DPC 次数
+    槽 18  int: raw bits         读到的中断源位（十六进制）
+    槽 19  int: enable readback  中断总开关回读（应为 1）
+    槽 44  evt: dispatched       本次分发出的事件数
+    槽 45  link: down count      掉线次数（正常恒为 0）
+    槽 46  fault: count          故障次数（正常恒为 0）
+    槽 47  reset: required       复位栅栏（正常恒为 0）
+
+  **没有探头时，16/17/44 不增长是正常的。**
+  但 19 必须是 1 —— 不为 1 说明中断总开关没打开，后面不会有任何中断。
+  45/46/47 必须是 0。
+
+  顺便保存一份日志（现场习惯）：
+      powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1 |
+          Tee-Object G:\PciePlatform-pa33-20261104\log53.txt
+
+
+================================================================================
+【第 5 步】接探头，开始真正的功能验证
+================================================================================
+
+  前面四步都是"驱动装得上、寄存器读得对"。
+  **接探头采集才是至今最大的验证缺口**
+  （见 验证状态清单.txt 第 2.1 节）。
+
+  接上探头、启动采集程序，然后反复看黑匣子：
+
+      期望：槽 16 / 17 / 44 **持续增长**
+            槽 45 / 46 / 47 **恒为 0**
+            槽 18（raw bits）非 0 且随采集变化
+
+  如果槽 18 恒为 0 -> 中断源没拉，先查槽 19。
+  如果槽 45 开始增长 -> 出现掉线（严重），记下时间点。
+
+  这一步通过后，请把 验证状态清单.txt 第一节的"采集与上传数据通路"
+  从未验证移到已验证 —— 那是目前对客户最有说服力的一条。
+
+
+================================================================================
+【第 6 步】掉线场景（本轮新增功能，需专门构造）
+================================================================================
+
+  采集中拔掉板卡或断开链路，观察黑匣子：
+
+      期望：槽 45（link: down count）递增
+            槽 46（fault: count）递增
+            槽 47（reset: required）变成 1
+            此后写硬件的命令被拒（返回 31）
+            **但 UPLOAD_STOP / CLEAR_* / GET_VERSION / READ_*_DATA 仍可用**
+
+  最后一条是本轮设计的核心（停止/清理/只读放行，发起新动作挡住）。
+  如果"停止"也被挡住，说明栅栏粒度做错了 —— 请把现象发回来。
+
+
+================================================================================
+【每步做完请留日志】
+================================================================================
+
+      powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1 |
+          Tee-Object G:\PciePlatform-pa33-20261104\log53.txt
+
+  日志文件名用递增序号（log53、log54…），别覆盖旧的。
+  回填 验证状态清单.txt 第一节（已验证）与第二节（未验证）。
+
+
+================================================================================
+【出问题时的对应脚本】
+================================================================================
+
+  诊断      C:\pcie-pkg\diagnose.ps1
+  PnP       C:\pcie-pkg\diag-pnp.ps1
+  黑匣子    C:\pcie-pkg\debugsteps.ps1
+  域驱动    C:\pcie-pkg\install-domain.ps1 -Name <域名>
+  全套      C:\pcie-pkg\install-ours.ps1
+
+================================================================================

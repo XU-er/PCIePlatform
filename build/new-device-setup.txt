@@ -1,0 +1,222 @@
+================================================================================
+  新设备从零配置 —— WISONIC PCIe 驱动（PA33 / wa55 变体）
+  生成日期：2026-11-19    驱动版本：pcieDriver.sys （大小随构建变化） B（签名后）
+  用途：在一台**全新**的 Windows 10/11 设备上，从开测试模式开始装完驱动
+================================================================================
+
+【0】开始之前（先看这个，能省很多时间）
+
+  0.1 必须用**管理员** PowerShell（不是普通用户）。开始前确认：
+        右键 "Windows PowerShell" -> "以管理员身份运行"
+
+  0.2 U 盘上的文件**可能被公司 DLP 加密**（表现：文件头变成 %TSD-Header-###%，
+      或签名校验报"INF 不含数字签名"）。所以下面第 2 步一律**先拷到本地盘**再用。
+
+  0.3 硬件要求：PCIe 板卡插好、供电正常、能被 BIOS 枚举到。
+
+  0.4 若 Secure Boot 是 **ON**（UEFI 机器的默认状态），
+      **bcdedit 无法关掉它**，必须先进 BIOS 关闭 Secure Boot。
+      本脚本会自动检测并提示。
+
+================================================================================
+【1】查看当前状态（先看这个，确认起点）
+
+  命令：
+        cd G:\PciePlatform-pa33-20261104\drivers
+        powershell -ExecutionPolicy Bypass -File .\target-testsigning.ps1 -Status
+
+  期望输出里这几行：
+        firmware     : UEFI 或 Legacy
+        secure boot  : OFF      <- 若是 ON，见 1.1
+        testsigning  : OFF      <- 若是 ON，跳到第 3 步
+        admin        : True
+
+  1.1 若 secure boot = ON：
+        重启进 BIOS -> 找 "Secure Boot" -> 设为 Disabled -> 保存退出。
+        （Legacy 启动的机器没有 Secure Boot，显示 N/A，属正常。）
+
+================================================================================
+【2】把文件拷到本地盘 —— **必须用解压 zip，不要拷散装目录**
+
+  命令（主路径，正确做法）：
+        Expand-Archive -Force G:\PciePlatform-pa33-20261104\drivers-packed.zip C:\pcie-pkg
+
+  为什么必须解压 zip（2026-11-19 现场失败的教训）：
+        U 盘上的**散装目录**里的文件可能被 DLP 加密（.cat 尤其明显），
+        加密后 Windows 认不出签名，pnputil 会报：
+            无法添加驱动程序包: 第三方 INF 不包含数字签名信息。
+        **zip 里的文件没有被加密过**（zip 是一个普通的文件容器，DLP 不改它）。
+        历史对照：log49/log50 成功那两次都是解压 zip；失败那次是拷散装目录。
+
+  校验解压结果（两个都应该是 True）：
+        (Get-Item C:\pcie-pkg\pcieDriver.sys).Length -eq （大小随构建变化）
+        (Get-Item C:\pcie-pkg\pciedriver.cat).Length -gt 2000
+
+  说明：
+        `.sys` 的字节数**每次构建都不同**（BuildStamp、代码改动都会改大小），所以它**不能**用来判断版本。
+        要确认版本，看注册表里的 BuildStamp（debugsteps.ps1 第一行会打印）：
+            powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1 |
+                Select-Object -First 1
+        它是构建日期（0x2026MMDD），与 PE 时间戳同源，是可靠的版本标识。
+        .cat 必须 > 2000 字节；若只有几十字节，说明被 DLP 加密了。
+
+  2.1 备选：直接拷散装目录（**仅当 zip 不可用时**）
+        mkdir C:\pcie-pkg -Force
+        Copy-Item G:\PciePlatform-pa33-20261104\drivers\* C:\pcie-pkg\ -Force
+        拷完必须再跑一次上面的两条校验；若 .cat 校验不通过，就只能用 zip。
+
+================================================================================
+【3】开启测试签名模式 + 导入测试证书 + 装驱动
+
+  命令（一次跑完，它会做三件事）：
+        cd C:\pcie-pkg
+        powershell -ExecutionPolicy Bypass -File .\target-testsigning.ps1 -Cer .\PciePlatformTest.cer -Inf .\pcieDriver.inf
+
+  它做的事：
+        1) bcdedit /set testsigning on          （开测试签名）
+        2) certutil 把 PciePlatformTest.cer 加进"受信任的根"和"受信任的发布者"
+           —— 导入后会**按指纹复核**，证书真进了库才继续（见下面"自检输出"）
+        3) 预检 catalog：按 INF 的 CatalogFile 找到 .cat 并验签
+           —— 签名不 Valid 就直接停下并说明原因，不会让 pnputil 抛裸错误
+        4) pnputil /add-driver 安装驱动包
+
+  自检输出（正常应该看到这些绿色 [ok]）：
+        subject   : CN=PciePlatformTest
+        thumbprint: 02D88CB2E6963BA03D3C3ED015124FAD109D2744
+        [ok] present in LocalMachine\Root
+        [ok] present in LocalMachine\TrustedPublisher
+        [*] catalog check: pciedriver.cat -> Valid
+            [ok] catalog signature Valid
+
+  任何一步出现红色 [x]，脚本会直接停下并打印原因 —— 把那几行发回来即可定位，
+  不需要再靠 pnputil 的"第三方 INF 不包含数字签名信息"去猜。
+
+  **重要：第一次跑完会提示"testsigning 需要重启才生效"，然后直接退出（不装驱动）。**
+
+        这是正常的。看提示重启，然后回到第 4 步。
+
+================================================================================
+【4】重启后：装驱动
+
+  命令：
+        cd C:\pcie-pkg
+        powershell -ExecutionPolicy Bypass -File .\target-testsigning.ps1 -Cer .\PciePlatformTest.cer -Inf .\pcieDriver.inf -AfterReboot
+
+  这次会跳过"开测试模式"（已经开着），直接装驱动。
+
+  期望：
+        正在添加驱动程序程序包: pcieDriver.inf
+        已成功添加驱动程序程序包。
+        发布名称: oemNN.inf
+        设备名 ... 状态: OK
+
+  注意：**装完通常需要再重启一次**，设备才会真正绑定。
+
+================================================================================
+【5】重启后确认设备正常
+
+  命令：
+        Get-PnpDevice -PresentOnly | Where-Object InstanceId -like "*VEN_1172*" |
+            Format-List InstanceId,Status,Problem
+        sc.exe query PCIE
+        Get-Item C:\Windows\System32\drivers\pcieDriver.sys | Select-Object Length
+
+  期望：
+        Status : OK
+        Problem : CM_PROB_NONE
+        sc.exe query PCIE  ->  STATE : 4 RUNNING
+        Length : （大小随构建变化）
+
+  若 Status 不是 OK：
+        powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\diag-pnp.ps1
+        powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\diagnose.ps1
+
+================================================================================
+【6】装域驱动（6 个功能域，各一个 .sys）
+
+  命令（把 pcieUpload 换成需要的域）：
+        powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\install-domain.ps1 -Name pcieUpload
+        powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\install-domain.ps1 -Name pcieDma
+
+  可选域名：pcieUpload  pcieDma  pcieUart  pcieCtrl  pcieProbe  pcieInfo
+
+  期望：
+        [ok] pcieUpload is RUNNING
+        [ok] pcieDma is RUNNING
+
+================================================================================
+【7】自检
+
+  命令（测试程序在开发机上，U 盘 tools\ 下也有）：
+        G:\PciePlatform-pa33-20261104\tools\basetest.exe
+        G:\PciePlatform-pa33-20261104\tools\uploadtest.exe
+
+  期望：
+        == 结果：pass=100 fail=0 ==
+        == 结果：pass=11 fail=0 ==
+
+  说明：无探头、无图像时，"上传读回 31"和"ISR 计数为 0"是**正常的**
+        （硬件不拉中断线）。详见 docs/notes/unverified-hardware.md。
+
+================================================================================
+【8】看黑匣子（诊断用）
+
+  命令：
+        powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1
+
+  关键槽位：
+        16  isr: count            中断进入次数
+        17  dpc: count            DPC 次数
+        18  int: raw bits         读到的中断源位（十六进制）
+        19  int: enable readback  中断总开关回读（应为 1）
+        44  evt: dispatched       本次分发出的事件数
+        45  link: down count      掉线次数（正常恒为 0）
+        46  fault: count          故障次数（正常恒为 0）
+        47  reset: required       复位栅栏（正常恒为 0）
+
+================================================================================
+【9】回退（如果要撤销测试模式）
+
+  命令：
+        cd C:\pcie-pkg
+        powershell -ExecutionPolicy Bypass -File .\target-testsigning.ps1 -Rollback
+
+  会关掉 testsigning 并列出已装的驱动包。
+
+================================================================================
+【10】遇到问题时的排查顺序
+
+  现象                          先查
+  ----------------------------  --------------------------------------------
+  bcdedit 报"值受 Secure Boot 保护"  Secure Boot 是 ON -> 进 BIOS 关掉（第 1.1 步）
+  pnputil 说"INF 不含数字签名"      .cat 被 DLP 加密了 -> 用 zip 解压（第 2.1 步）
+  设备 Status = CM_PROB_*          diag-pnp.ps1 / diagnose.ps1（第 5 步）
+  服务装了但没 RUNNING              sc.exe query PCIE，看 577 是签名问题还是加载失败
+  装完没反应                       确认 Length=（大小随构建变化）（第 5 步）
+  中断不进（槽 16 = 0）             看槽 19：不为 1 就是中断总开关没打开
+  黑匣子跑不起来                   .ps1 缺 BOM 被 PS 5.1 乱码解码 -> 用 zip 里的副本
+
+================================================================================
+【附】文件清单（drivers\ 下）
+
+  pcieDriver.sys          基座（PnP 驱动）        （大小随构建变化） B
+  pciedriver.cat          目录签名文件（必需）
+  pcieDriver.inf          驱动包描述（必需）
+  PciePlatformTest.cer   测试证书（必需，导入到两个证书库）
+  pcieUpload.sys  pcieDma.sys  pcieUart.sys
+  pcieCtrl.sys    pcieProbe.sys  pcieInfo.sys        域驱动
+  target-testsigning.ps1  测试模式 + 证书 + 装驱动（一条命令）
+  install-domain.ps1      装域驱动
+  install-ours.ps1        装全部
+  debugsteps.ps1          黑匣子 48 槽
+  diag-pnp.ps1            PnP 诊断
+  diagnose.ps1            综合诊断
+  （调试钩子 Emulate/DmaProbe/UploadProbe 已改成编译期开关，不再提供 .ps1；
+    要调试请编一版加 /DPCIE_ENABLE_DEBUG_HOOKS=1，见 base_control.c 顶部）
+
+================================================================================
+  完整测试清单（含接探头后的验证项）见：
+      C:\pcie-pkg\真机测试清单.md
+  哪些硬件行为还没验证过，见：
+      C:\pcie-pkg\验证状态清单.md
+================================================================================

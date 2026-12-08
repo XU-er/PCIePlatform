@@ -1,0 +1,22 @@
+obj-m := pcie_linux.o
+
+pcie_linux-y := \
+	linux/driver_linux.o \
+	linux/base_control_linux.o \
+	core/dispatch.o \
+	core/pump.o \
+	core/event.o \
+	core/uart.o \
+	protocol/protocol.o \
+	hal/linux/hal_linux.o \
+	hal/linux/hal_linux_intr.o \
+	hal/linux/hal_linux_event.o \
+	hal/linux/hal_linux_uart.o
+
+# 顺序很重要：linux/include 必须在 $(src) 之前，
+# 这样 "profile/active.h" 先命中 Linux 覆盖版。
+ccflags-y += -I$(src)/linux/include -I$(src) -Wall
+
+# 想临时换尺寸（不推荐）：
+#   make ... LINUX_BUF_MIB=2
+ccflags-y += -DPCIE_LINUX_BUF_MIB=$(if $(LINUX_BUF_MIB),$(LINUX_BUF_MIB),4)
