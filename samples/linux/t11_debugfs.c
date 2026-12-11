@@ -1,0 +1,82 @@
+﻿
+/* t11_debugfs —— 诊断导出（/sys/kernel/debug/pcie_base/status）
+ * 只读文本，检查关键字段是否都在；不解析具体数值。
+ */
+#include "t_common.h"
+
+static const char *pick_path(void) {
+  static const char *paths[] = {
+    "/sys/kernel/debug/pcie_base/status",
+    "/sys/kernel/debug/pcie_linux/status",
+  };
+  static char buf[128];
+  int i;
+
+  for (i = 0; i < 2; i++) {
+    FILE *f = fopen(paths[i], "r");
+    if (f) {
+      fclose(f);
+      snprintf(buf, sizeof(buf), "%s", paths[i]);
+      return buf;
+    }
+  }
+  return NULL;
+}
+
+int main(void) {
+  static const char *keys[] = {
+    "device:", "bar0_len:", "irq:", "upload:", "link_down:",
+    "hal:", "dispatch:", "upload_idx:", "up_buf[0]", "dma_buf:",
+  };
+  char body[8192];
+  size_t n = 0;
+  const char *path;
+  FILE *f;
+  unsigned i;
+
+  printf("== t11_debugfs：诊断导出 ==\n");
+  path = pick_path();
+  if (!path) {
+    printf("  [SKIP] 找不到 debugfs 节点（未挂载 debugfs 或驱动没注册）\n");
+    return 77;
+  }
+  printf("  读取 %s\n", path);
+
+  f = fopen(path, "r");
+  if (!f) { printf("  [SKIP] 打开失败\n"); return 77; }
+  n = fread(body, 1, sizeof(body) - 1, f);
+  fclose(f);
+  body[n] = 0;
+
+  if (n == 0) {
+    t_no("导出内容非空", "读到 0 字节");
+  } else {
+    t_ok("导出内容非空");
+    printf("  ---- 前 3 行 ----\n");
+    {
+      char *save = NULL, *line = strtok_r(body, "\n", &save);
+      int cnt = 0;
+      while (line && cnt < 3) {
+        printf("  %s\n", line);
+        line = strtok_r(NULL, "\n", &save);
+        cnt++;
+      }
+    }
+  }
+
+  /* 重新读一遍做字段检查（上面 strtok 改过 body） */
+  f = fopen(path, "r");
+  if (f) {
+    n = fread(body, 1, sizeof(body) - 1, f);
+    fclose(f);
+    body[n] = 0;
+    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+      char name[64];
+      snprintf(name, sizeof(name), "字段 %s 存在", keys[i]);
+      if (strstr(body, keys[i])) t_ok(name);
+      else t_no(name, "未找到");
+    }
+  }
+
+  return t_summary("t11_debugfs");
+}

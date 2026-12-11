@@ -1,0 +1,178 @@
+================================================================================
+  00 从这里开始
+  WISONIC PCIe 驱动 · PA33 / wa55 变体
+  更新：2026-11-23 15:40
+================================================================================
+
+  当前状态（2026-11-20 第 2 轮之后）
+  ----------------------------------
+  ✅ 基座驱动**已装成功**（log58）：发布名称 oem35.inf，Status=OK。
+  ✅ 域驱动开机自启，6 个全部 Running。
+  ✅ 自检：basetest pass=99 fail=1（失败项是"DMA 忙时再发起"，属测试期望
+     过时——DMA 现在真跑起来了，DPC 会把状态清回 IDLE；本轮已改判据），
+     uploadtest pass=10 fail=1 —— 挂的那条事后查明是**工具写错**（传假句柄 0x1234
+     却期望成功），已修正为 13 条，下一轮期望 13/0。
+  ✅ **中断确实来了**（log58）：槽 16/17 = 0x1D (29)，槽 18 累积 = 0x180。
+  ✅ **找到"DMA 完成事件送不到用户态"的真凶**（log58 的两个新槽立了功）：
+         槽 26 evt: reg result = 0xDEADBEEF  -> 注册函数**从未被调用**
+         槽 27 evt: dma fired  = 0xDEADBEEF + 29 -> 派发了 29 次却无对象
+     原因是 `ctx->dispatch.halEvent` 从来没赋值（dispatch 用的字段和
+     driver 绑的字段不是同一个），而 dispatch.c 对空指针是"静默返回成功"，
+     所以用户态以为注册成功、驱动侧却一直没有内核对像，
+     每次 WaitDmaEvent(2000) 只能超时 -> w1.exe 刷 "write ram error!"。
+     本轮已接线，并加了门禁 tools/check_dispatch_wiring.py 防复发。
+  ✅ **事件链通了**（log59）：槽 26 = 1、槽 27 随 DMA 增长；
+     w1.exe 的 "write ram" 报错从每次 96 次降到 **0 次**。
+  ✅ **采集中断也来了**（log59）：槽 18 = 0x88（含 bit3 UPLOAD_DONE），
+     探头型号能识别、探头有超声声音。
+  ✅ **w1.exe 已经出图像**（log60）：write ram 报错 0 次、成像正常。
+  ✅ 上传态 bug 已修（问题 C）：log60 里槽 16 与槽 17 **严格 1:1**
+     （0x843/0x843、0x11A7/0x11A7），不再是 log59 的 6041:173。
+  ⚠️ **PressTestDMA 的读回比对仍是 Failed** —— 上一轮"DMA_BUF_READ 已修"
+     实际没打上补丁（脚本的幂等判断被一个到处都有的常量名骗过，跳过还打印
+     [ok]）。证据：DmaTestReadData.bin 里全是 0x000001A7…／0x00007FFE…
+     这类用户态指针，说明用户缓冲区根本没被驱动写过。
+     本轮已真正实现，并补了门禁（读/写两个方向都必须有调用点）。
+  ⚠️ 域驱动重启后仍是 Stopped：install-domain.ps1 之前是 start= demand
+     （11-19 改过 auto，被后来的工具恢复退回）。已改 start= auto 并去掉
+     depend= PCIE。**需要用新脚本重建一次服务**才会生效（见下一步命令第 2 步）。
+
+  ⚠️ **P3 协议层（src/protocol）尚未真机验证**：DMA 的 10 条寄存器序列
+     已合并到 protocol.c（语义应与生产逐条同序），但装上新包后请先跑一次
+     PressTestDMA 复验；若读回比对退化，回退到 645a200 那一版。
+
+  >>> 下一步：打开 **下一步命令.txt**（就在本目录）<<<
+  >>> 里面写全了本轮要验证的全部命令，照着跑一遍即可。<<<
+  >>> 要和生产驱动做功能对比：见 **还原到生产驱动.txt** <<<
+  >>> （两者服务名都是 PCIE，必须先卸干净再装另一个）<<<
+
+
+================================================================================
+【第一步】打开「下一步命令.txt」，按里面第 1 步开始
+================================================================================
+
+  「下一步命令.txt」写全了**当前这一轮要验证的全部命令**
+  （装新驱动 -> 装域驱动 -> 自检 -> 黑匣子重点槽 -> DMA 探测 ->
+    读寄存器 -> drivertool 触发采集 -> 收 w1.exe 日志），
+  每步都有期望值和判读方法。照着跑完这一轮就结束了。
+
+  换一台**全新**机器从零配置时，看的是「新设备配置指南.txt」。
+
+  ---------------------------------------------------------------------
+  换一台**全新**机器从零开始配置时，看的是 新设备配置指南.txt
+  （里面含开测试模式、导证书、装驱动、装域驱动的完整 10 步）。
+  ---------------------------------------------------------------------
+
+
+================================================================================
+【第二步】域驱动没 RUNNING 怎么办
+================================================================================
+
+  正常应该看到：
+
+      subject   : CN=PciePlatformTest
+      thumbprint: 02D88CB2E6963BA03D3C3ED015124FAD109D2744
+      [ok] present in LocalMachine\Root
+      [ok] present in LocalMachine\TrustedPublisher
+      [*] catalog check: pciedriver.cat -> Valid
+          [ok] catalog signature Valid
+      [*] installing driver package
+      ...
+
+  出现以下情况时：
+
+  (A) 卡在 "importing the test certificate" 并报红色 [x]
+      -> .cer 有问题（被 DLP 加密或损坏）
+      -> 改用 zip 里的副本（第 1 步已解压，理论上不会有这问题）
+      -> 把红色输出发回来
+
+  (B) 卡在 "catalog check" 并报 [x] catalog signature is NOT valid: XXX
+      -> **这就是根因**，XXX 会是：
+           NotTrusted     证书不在受信任库（导入没生效）
+           HashMismatch   catalog 与 INF/.sys 不配套
+           UnknownError   无法验证（catalog 损坏）
+      -> 脚本会同时打印签名者证书的主题与指纹，方便对照
+      -> 把这段发回来
+
+  (C) 显示 "[ok] catalog signature Valid" 之后 pnputil 仍失败
+      -> 不是签名问题，是驱动库里有同名旧包
+      -> 跑这个并把输出发回来：
+           pnputil /enum-drivers | Select-String -Context 0,5 'pcie'
+
+  (D) 全部成功，但设备 Status 不是 OK
+      -> 跑诊断：
+           powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\diagnose.ps1
+           powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\diag-pnp.ps1
+
+
+================================================================================
+【万一】只想 10 秒确认证书在不在库
+================================================================================
+
+      Get-ChildItem Cert:\LocalMachine\Root | Where-Object Subject -like '*PciePlatformTest*' |
+          Format-List Subject,Thumbprint
+      Get-ChildItem Cert:\LocalMachine\TrustedPublisher | Where-Object Subject -like '*PciePlatformTest*' |
+          Format-List Subject,Thumbprint
+
+  两条都应有输出，指纹 = 02D88CB2E6963BA03D3C3ED015124FAD109D2744。
+  如果两条都是空的 -> 证书没进库，手工补：
+
+      cd C:\pcie-pkg
+      certutil -addstore -f Root .\PciePlatformTest.cer
+      certutil -addstore -f TrustedPublisher .\PciePlatformTest.cer
+      pnputil /add-driver C:\pcie-pkg\pcieDriver.inf /install
+
+
+================================================================================
+  文件地图（这个 U 盘上每个文件是干什么的）
+================================================================================
+
+  【要操作的，按用途看】
+
+  00-从这里开始.txt        本文件。先看这个。
+  下一步命令.txt           **当前这一轮要验证的全部命令**（每次都写全，照着跑
+                            完这轮就结束了，不用翻别的文件）。
+  新设备配置指南.txt        换一台**新**机器从零配置（开测试模式 → 导证书 →
+                            装驱动 → 装域驱动 → 自检 → 回退）。
+  安装失败排查.txt          pnputil 装不上时的完整排查（已排除原因 + 三条分支）。
+  中断诊断.txt              中断相关的排查步骤与判读。
+  drivertool使用说明.txt    OEM 上位机 drivertool 怎么用（怎么触发采集）。
+  真机测试清单.txt          接探头后的功能验证顺序与期望值。
+  验证状态清单.txt          哪些硬件行为已验证、哪些还没验证过（对客户说明用）。
+
+  【脚本，一般由上面文档里的命令调用，不用手点】
+
+  drivers\                  驱动包散装副本（**不要直接从这里装**，见下方注意事项）
+  drivers-packed.zip        驱动包（**装驱动用这个解压**）
+  drivers\*.ps1             install-domain.ps1（装域驱动）、debugsteps.ps1（黑匣子
+                            48 槽）、diag-pnp.ps1 / diagnose.ps1（诊断）、
+                            target-testsigning.ps1（测试模式+证书+装驱动）
+                            （调试钩子已改成编译期开关，不再随包提供 set-*-probe.ps1）
+  tools\                    basetest.exe / uploadtest.exe 等自检程序
+  cert\                     测试证书相关
+  scripts\                  脚本的额外副本
+  capture\ capture_ori\     采集数据样本
+
+  【历史记录，不用看】
+
+  log.txt ~ log51.txt       历次现场操作日志（log49/log50 成功，log51 失败）
+  README.txt                早期说明（已被本文件取代）
+  下一步命令.txt            旧版操作命令（已被本文件取代）
+  诊断命令.txt              旧版诊断命令（已被 安装失败排查.txt 取代）
+  读DebugSteps.txt          旧版黑匣子说明（已被 debugsteps.ps1 取代）
+  环形缓冲诊断.txt          旧的环形缓冲排查记录
+  *.dmp                     crash dump（110626-5156-01.dmp）
+
+  【注意事项】
+
+  1. 装驱动**必须用解压 zip 的方式**，不要从 drivers\ 散装目录拷。
+     历史教训：散装目录里的文件可能被公司 DLP 处理，导致证书/catalog 认不出。
+     log51 就是这么失败的；log49/log50 用的是解压 zip，所以成功。
+
+  2. 装驱动前必须重启一次（testsigning 开了要重启才生效）。
+     脚本第一次跑会提示这一点并主动停下 —— 这是正常的。
+
+  3. 装在 C:\pcie-pkg 而不是直接装 U 盘上的文件。
+     U 盘上的 .cat 有可能被 DLP 加密，加密后签名就失效了。
+
+================================================================================

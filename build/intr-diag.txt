@@ -1,0 +1,263 @@
+================================================================================
+  中断与事件链诊断 —— 从 ISR 到用户态事件
+================================================================================
+
+  【本文件合并了原先的「中断诊断」与「中断根因分析」两份】
+  原先那份"根因分析"里有几条结论已被现场推翻，这里保留**推翻记录**，
+  以免后来的人再按错误的结论排查。
+
+
+================================================================================
+【一】当前实测状态（2026-11-20，BuildStamp 0x20261120）
+================================================================================
+
+  已经好的：
+    槽 13/14  res: WdfInterrupt / intr usable   ok     中断对象建好了
+    槽 19     int: enable readback = 1                 中断总开关开了
+    槽 16     isr: count = 0x843 / 0x11A7             ISR 在跑
+    槽 17     dpc: count = 0x843 / 0x11A7             **与 ISR 严格 1:1**（问题 C 已修）
+    槽 18     int: raw bits (all) = 0x88               见过 bit3（UPLOAD_DONE）+ bit7
+    槽 43     intr: last raw = 0x80 / 0x08             轮到时是 bit7 或 bit3
+    槽 26     evt: reg result = 1                      事件句柄注册成功
+    槽 27     evt: dma fired = 0x127 / 0x17D…          事件持续在触发
+
+  对比修复前（log59）：槽 16 = 6041、槽 17 = 173 —— 差两个数量级，
+  正是"上传态被 DPC 清掉、bit3 中断被丢弃"的直接体现。
+    槽 32/35  dma: read#1/#2 status = ok               EP DMA 能跑
+    槽 33/36  dma: read#1/#2 ms = 1                   1 毫秒，不是超时
+    槽 37     dma: same = ok                           两次读回一致
+    槽 34/39  dma: read#1/#2 dword = 0x9B5A9CA2
+
+  **中断通了，采集中断（bit3 UPLOAD_DONE）也来了**（log59）。
+  同一次现场里：
+      w1.exe 的 "write ram" 报错从每次运行 96 次降到 **0 次**
+      探头型号能识别、探头有超声声音
+      但**还没有图像** —— 原因是下面的问题 C 与 D（本轮已修）
+
+  注意槽 16/17/18/43 只在 **驱动加载后** 与 **每次 ISR** 更新，
+  不会被「复位中断」按钮清掉，也不会因为读寄存器而刷新。
+
+
+================================================================================
+【二】中断位表（wa55 / PA33，来自 02_Source 生产头文件）
+================================================================================
+
+  bit0   SAMPLE_FULL      采样满
+  bit1   TR32A
+  bit2   TR32B
+  bit3   UPLOAD_DONE      上传完成   <- 采集时最该出现的位
+  bit4   BLOCK_READ
+  bit5   LCD_SW
+  bit6   PROBE
+  bit7   DMA_READ         DDR -> 主机
+  bit8   DMA_WRITE        主机 -> DDR
+  bit9   HOTPLUG
+  bit10+ 探头按键 / 抬起
+  bit23  ECG
+  bit24  NGS_ERROR
+  bit25  RESVER
+  bit26+ EXTEND_*
+
+  掩码 0xFF000000 屏蔽 bit24..31（与生产一致，不是屏蔽有效位）。
+
+
+================================================================================
+【三】四级链路与诊断槽位
+================================================================================
+
+  硬件拉中断线
+      -> ISR            槽 16 isr: count、槽 18 累积中断源、槽 43 最后一次 raw
+      -> DPC            槽 17 dpc: count
+         分支：撤 DMA 使能位（生产 cpp:1282-1299）
+      -> Kernel Event   槽 44 evt: dispatched、槽 26/27（事件注册与触发）
+      -> App Event      用户态 WaitForSingleObject / WaitDmaEvent
+
+  槽 26  evt: reg result   事件句柄注册结果   1=成功  0=失败  0xDEADBEEF=没走到
+  槽 27  evt: dma fired    DMA 事件被触发次数（从 0 开始累加）
+  槽 44  evt: dispatched   本次 DPC 分发出的事件数
+
+  判读（槽 26/27 是 2026-11-20 专门为"事件为什么没送达"加的）：
+      26 = 0xDEADBEEF        注册函数压根没被调用
+      26 = 0                 调用了但 ObReferenceObjectByHandle 失败
+      26 = 1 且 27 = 0       注册成功但事件没触发（ID / 中断位不匹配）
+      27 > 0                 驱动侧确实触发了，问题在用户态等的句柄
+
+
+================================================================================
+【四】已被现场推翻的结论（不要再按这些排查）
+================================================================================
+
+  1) "0xDEADBEEF 表示值为 0"
+     错。它是**从未被写过**的哨兵。48 槽初始化全写这个值，
+     所以看到 0xDEADBEEF = "这行代码没执行"，不是"结果为零"。
+
+  2) "peek 读到 int_status = 0 说明硬件没产生中断"
+     错。生产代码注释（cpp:1231）写明：
+         // 由于逻辑还没处理好，reg_int_status 这个寄存器没有置位
+     读它只能知道"是哪个源"，不能当"有没有中断"的判据。
+
+  3) "中断不来是因为探头没插好 / w1 的 usb enum error"
+     错。用户确认探头插着；w1 日志里也能读到：
+         imgpara.cpp:216 >>>>Probe Slot status>>>>>
+         imgpara.cpp:220  0xffff0000=0x0212
+         DataCollectThread.cpp:43  PARA: probe = L10-5N / probeslot = A
+     探头识别正常。
+
+  4) "根因是 PrepareHardware 少了'先关中断'"
+     错。log56 的槽 25（intr: enable poweron）实测 = 0，
+     也就是 **上电时 int_enable 本来就是 0**，不存在"没有上升沿"的问题。
+     那条改动仍保留（与生产 cpp:117-119 对齐），但它不是根因。
+
+  5) "槽 27 的读数是触发次数的真实值"
+     曾经错过一次：计数器原来写成 PcieDiagGet(27)+1，而槽初值是 0xDEADBEEF，
+     于是读到 0xDEADBF0C = 0xDEADBEEF + 29。现在已改为独立计数器，从 0 开始。
+
+
+================================================================================
+【五】2026-11-20 修掉的两个真问题
+================================================================================
+
+  问题 A：DMA 通道是"空壳"（6.8.0.0 修）
+    现象：w1.exe 每 2 秒报一次
+              hwiobuffer.cpp:239  write ram: tx_dyn_para_mem error!
+    原因：我们的 DMA_BUF_WRITE 只检查长度就返回成功，用户数据**没有**进共享缓冲；
+          DMA_WRITE 只把状态置成 WRITING，**一个寄存器都没写**。
+          所以 DMA 从来没真正跑过，完成事件自然也不会来。
+    修复：新增 src/core/dma_hw.h 契约，core 层真正拷贝 + 真正发起，
+          win 层按生产 cpp:2267 / :2348 的寄存器序列（含顺序）实现。
+
+  问题 B：事件契约从来没接线（6.9.1.0 修）
+    现象：用户态 IOCTRL_SET_DMA_EVENT 返回**成功**，但完成事件永远不来，
+          每次 WaitDmaEvent(2000) 超时 2 秒。
+    原因：driver.c 把 Windows 后端绑到 ctx->halEvent（DEVICE_CONTEXT 的字段），
+          而 dispatch.c 用的是 ctx->dispatch.halEvent（pcie_dispatch_ctx 的字段）
+          —— 这个指针**从未被赋值**，恒为 NULL。
+          dispatch.c 里第一句是
+              if (ctx->halEvent == 0) return PCIE_STATUS_SUCCESS;   // 静默不注册
+          于是"注册成功"是假的，驱动侧 kernel_ref 一直是 NULL，
+          DPC 里 pcie_event_dispatch 照常派发（槽 27 在涨）却 KeSetEvent 无对象。
+    证据：log58 槽 26 = 0xDEADBEEF（注册函数从未执行），
+          槽 27 = 0xDEADBEEF + 29（派发 29 次，与槽 16 的 29 次一致）。
+    修复：在 pcie_win_event_bind 之后补
+              ctx->dispatch.halEvent = &ctx->halEvent;
+          并加门禁 tools/check_dispatch_wiring.py：dispatch 上下文里的每个契约
+          指针都必须被 win 层赋值，漏接直接报错（这类漏接原本会静默失效）。
+
+  问题 C：DPC 把"上传态"也清成了空闲（"有声音但没图像"的元凶，6.9.2.0 修）
+    我们只有一个 dma_state，取值 IDLE / UPLOADING / READING / WRITING。
+    DPC 开头写的是
+        if (dma_state != IDLE) { 撤 DMA 使能; dma_state = IDLE; }
+    于是上传开始后（dma_state = UPLOADING），**第一个上传 DPC 就把它清成 IDLE**。
+    生产有两套独立状态（dmaState 与 uploadState），DPC 只清 DmaReading /
+    DmaWriting（cpp:1290-1299），DmaUploading 不动。
+
+    后果（log59 实测）：ISR 6041 次 vs DPC 173 次。
+    bit3 单独到达时，pcie_pump_route_of 在"非上传态"下返回 NONE
+    -> 不排 DPC、ISR 里 PcieUpRecordPacket 不再记账、上传事件不再置位、
+      READ_UPLOAD_DATA 因为"不在上传态"直接回 31
+    -> 用户态拿不到图像数据。
+
+    修复：DPC 只在 PCIE_DMA_READING / PCIE_DMA_WRITING 时清。
+
+  问题 D：DMA_BUF_READ 从来没实现（drivertool 读回比对失败的元凶，6.9.3.0 修）
+
+  【重要教训】6.9.2.0 那一版**声称**修了 D，其实补丁根本没打上：
+  打补丁的脚本用 `if 文件里含 PCIE_CODE_IOCTRL_DMA_BUF_READ: 已修` 做幂等判断，
+  而这个常量在 dispatch.c 的围栏白名单里本来就存在（L51），于是脚本误判、
+  直接跳过、还打印了 [ok]。所以 log60 里 PressTestDMA 依旧失败。
+  现在已真正实现，并把"读方向必须有 buf_read 调用点"加进门禁
+  （tools/check_dma_impl.py 第 g 节），这条门禁当时缺了才会漏过去。
+    用户态 PcieDevice::CommbufRead 发 IOCTRL_DMA_BUF_READ
+    （in=NULL/in_len=0，out=pData，out_len=dwSize*4），
+    我们的 DMA_BUFFER 分支只做了写方向的拷贝，读方向从没把共享缓冲拷到 out。
+    生产 cpp:933 就是一句
+        RtlCopyMemory(pOutBuf, pDevContext->dmaBufVirAddr, OutLen);
+
+    现场表现（截图 + log_drivertool2）：
+        Write DMA OK. / the 0 times Read DMA OK.
+        Failed! ReadData[0]=3406437536 (0xCB0A1CA0)
+                != WriteData[0]=1431677610 (0x5555AAAA)
+    写进去的 0x5555AAAA 是对的，读回来的 0xCB0A1CA0 是用户缓冲区里**没被覆盖**
+    的残留值 —— 因为读方向从来没拷贝。
+
+
+================================================================================
+【六】还剩什么：图像
+================================================================================
+
+  截至 log59，链路状态：
+      中断线     通（ISR 6041 次）
+      DMA 读写   通（w1 的 write ram 报错归零）
+      上传中断   通（bit3 已出现）
+      事件       通（槽 26=1、槽 27 增长）
+      **图像**   没有 —— 因为问题 C（上传态被清）与问题 D（读缓冲没拷）
+
+  问题 C/D 修好后需要现场确认：
+      1) drivertool 的 PressTestDMA 该从 Failed 变成 Write/Read 数据一致
+      2) w1.exe 该出图像
+      3) 黑匣子里槽 17（dpc）应该和槽 16（isr）同量级，而不是差两个数量级
+      4) 采集中断里可能同时出现 bit0（SAMPLE_FULL = 0x01）；
+         若只有 bit3 没有 bit0，再看 FPGA 侧是否只上报了上传完成
+
+  如果修好后仍无图像，按这个顺序查：
+      1) 槽 16 与槽 17 是否同量级（差距大 = 路由又断了）
+      2) 槽 18 是否有 bit3；槽 43 最后一次 raw 是什么
+      3) READ_UPLOAD_DATA 是否返回 0（不是 31）—— 31 表示"不在上传态"
+      4) scan_ctrl_en（0x04000004）成像时是否为 1
+      5) drivertool 的"启动实时上传并保存到文件"是否能写出 0.bin/1.bin
+
+================================================================================
+【七】drivertool 的「复位中断」到底做了什么
+================================================================================
+
+  源码 platform/drivertool/TestPcieDlg.cpp:1519 onBtnClickedResetIrq 只做四件事：
+
+      WriteDwords(0x04000340, 0)     清逻辑中断
+      WriteDwords(0x04000328/324/32C, 0)   撤 dma_rd_en / dma_en / dma_wr_en
+      StopUpload()                   停上传
+      WriteDwords(0x04000340, 0)     再清一次
+
+  它**不会**清诊断槽，也**不会**重置 ISR / DPC 计数。
+  所以"按了复位中断后读数没变"是**正常现象**：
+      - 槽 16/17/18/43 是累计量，只在驱动重载时归零
+      - 槽 26/27 同理
+      - int_status 本来就不保证置位（见【四】第 2 条），读数不变也说明不了什么
+
+  想真正复位计数：重新加载驱动（sc stop PCIE / sc start PCIE 或重启）。
+
+
+================================================================================
+【八】drivertool 的「PressTestDMA」报 input addr empty!
+================================================================================
+
+  这是 **UI 输入校验**，不是驱动错误。源码 TestPcieDlg.cpp:1053 GetDmaEditValues：
+      取不到 editDmaAddr 的内容就提示 "input addr empty!"
+
+  用法：在 DMA 页把四个输入框填上（都是十六进制），再点 PressTestDMA：
+      Addr   0        （FPGA DDR2 起始，Image 区）
+      Size   400      （1024 个 DWORD = 4 KB）
+      Count  1        （测 1 次）
+      Value  0
+  它会做一次 DMA 写再读回比对，成功时状态栏显示 "Write DMA OK." 并给出速度。
+
+  【重要】这个按钮走的就是 DMA 通道，正好可以用来单独验证问题 A/B 是否修好：
+      点它之后如果状态栏出现 "Write DMA OK."（而不是等 2 秒后失败），
+      说明 DMA 与完成事件都通了。同时槽 27（evt: dma fired）应该增加。
+
+
+================================================================================
+【九】怎么读黑匣子
+================================================================================
+
+  管理员 PowerShell：
+
+      powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1
+
+  想存成文件：
+
+      powershell -ExecutionPolicy Bypass -File C:\pcie-pkg\debugsteps.ps1 |
+          Tee-Object G:\PciePlatform-pa33-20261104\logNN.txt
+
+  输出第一行是 BuildStamp，先确认它和你刚装的构建一致
+  （.sys 字节数每次构建都会变，不能用来认版本）。
+================================================================================

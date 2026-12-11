@@ -1,0 +1,28 @@
+﻿obj-m := pcie_linux.o
+
+pcie_linux-y := \
+	linux/driver_linux.o \
+	linux/driver_linux_debugfs.o \
+	linux/base_control_linux.o \
+	core/dispatch.o \
+	core/pump.o \
+	core/event.o \
+	core/uart.o \
+	protocol/protocol.o \
+	hal/linux/hal_linux.o \
+	hal/linux/hal_linux_intr.o \
+	hal/linux/hal_linux_event.o \
+	hal/linux/hal_linux_uart.o
+
+# 顺序很重要：linux/include 必须在 $(src) 之前，
+# 这样 "profile/active.h" 先命中 Linux 覆盖版。
+ccflags-y += -I$(src)/linux/include -I$(src) -Wall
+
+# 生成的 profile/active.h 里带几个只给 Windows 用的 static 辅助函数
+# （pcie_profile_supports / pcie_upload_base_off_lo|hi），Linux 侧不用，
+# 每个 TU 都会报 -Wunused-function。该头是生成物、不能改，统一关掉此告警。
+ccflags-y += -Wno-unused-function
+
+# 想临时换尺寸（不推荐）：
+#   make ... LINUX_BUF_MIB=2
+ccflags-y += -DPCIE_LINUX_BUF_MIB=$(if $(LINUX_BUF_MIB),$(LINUX_BUF_MIB),4)
