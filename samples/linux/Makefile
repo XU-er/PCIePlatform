@@ -1,12 +1,17 @@
-# samples/linux/Makefile —— 新一批功能测试
+# samples/linux/Makefile —— 功能用例 + 风险用例
 CC      ?= gcc
 CFLAGS  ?= -O2 -Wall -Wextra -I.
 BINS := t01_device t02_pio t03_dma_buf t04_dma_ep t05_upload t06_events \
-        t07_uart t08_errors t09_stress t10_lifecycle t11_debugfs
+        t07_uart t08_errors t09_stress t10_lifecycle t11_debugfs \
+        t12_boundary t13_refcount t14_unbind_race t15_event_leak \
+        t16_state_race t17_fuzz t18_blocking_wait t19_debugfs_race
 
 all: $(BINS)
 
 t09_stress: t09_stress.c t_common.h
+	$(CC) $(CFLAGS) -pthread -o $@ $<
+
+t14_unbind_race t16_state_race t18_blocking_wait t19_debugfs_race: %: %.c t_common.h
 	$(CC) $(CFLAGS) -pthread -o $@ $<
 
 %: %.c t_common.h

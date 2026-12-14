@@ -1,6 +1,8 @@
 # samples/linux —— Linux 驱动功能测试
 
-按模块拆分的黑盒测试，全部只依赖 ioctl/read/poll，不 include 驱动内部头。
+按模块拆分 + 按风险拆分的黑盒测试，只依赖 ioctl/read/poll，不 include 驱动内部头。
+
+## 功能用例
 
 | 文件 | 覆盖模块 |
 |---|---|
@@ -16,22 +18,14 @@
 | `t10_lifecycle.c` | 边用边 unbind 的返回语义 |
 | `t11_debugfs.c` | `/sys/kernel/debug/pcie_base/status` 字段 |
 
-## 编译与运行
+## 风险用例
 
-```sh
-make
-sudo sh run_all.sh
-# 或单个：
-sudo ./t02_pio
-```
-
-- 设备节点：先试 `/dev/pcie_base`，再试 `/dev/pcie_linux`。
-- `allow_hw=0` 时，需要硬件动作的用例会自动 SKIP 或按 `-EAGAIN` 判定，不会误报。
-- 退出码：`0` 通过、`1` 失败、`77` 跳过（设备不存在）。
-- `t10_lifecycle` 需要另一个终端执行 `unbind`。
-
-## 依赖
-
-- 驱动已加载：`sudo insmod pcie_linux.ko [allow_hw=1]`
-- 板级已确认的演示地址：DDR `0x06C30000`、长度 `1024` DW（4 KiB）
-- 4 MiB 缓冲是 Linux profile 的默认值（`LINUX_BUF_MIB=4`）
+| 文件 | 风险点 |
+|---|---|
+| `t12_boundary.c` | 边界值“等于放行、多 1 拒绝”：PIO 整段 BAR、DMA 4 MiB、DMA_BUF 4 MiB |
+| `t13_refcount.c` | 500 轮 open/close、4 fd 并存、fd 泄漏 |
+| `t14_unbind_race.c` | **并发 ioctl/open/read 时 unbind**（UAF 风险），需另一终端 |
+| `t15_event_leak.c` | 事件 SET/CLEAR 高频循环，eventfd 引用泄漏 |
+| `t16_state_race.c` | 上传中发起 DMA 必须被拦；并发发起只成功一个 |
+| `t17_fuzz.c` | 4000 次畸形长度/指针/命令号（只读路径），不得崩溃 |
+| `t18

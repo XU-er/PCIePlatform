@@ -27,6 +27,7 @@
 #include <sys/eventfd.h>
 #include <sys/ioctl.h>
 #include <time.h>
+#include <dirent.h>
 #include <unistd.h>
 
 /* 必须与 src/linux/driver_linux.h 一致（该头目前没有 uapi 版本） */
@@ -233,4 +234,4 @@ static inline int t_summary(const char *name) {
   return 77;
 }
 
-#endif /* T_COMMON_H */
+/* �
