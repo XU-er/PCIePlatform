@@ -234,4 +234,48 @@ static inline int t_summary(const char *name) {
   return 77;
 }
 
-/* �
+/* 传裸指针的调用：fuzz / 坏指针测试用 */
+static inline long t_call_raw(uint32_t code, uint64_t in_ptr, uint32_t in_len,
+                              uint64_t out_ptr, uint32_t out_len,
+                              uint32_t *info, uint32_t *status) {
+  struct pcie_linux_ioctl_req req;
+  long rc;
+
+  memset(&req, 0, sizeof(req));
+  req.code = code;
+  req.in_len = in_len;
+  req.out_len = out_len;
+  req.in_ptr = in_ptr;
+  req.out_ptr = out_ptr;
+
+  rc = ioctl(t_fd, PCIE_LINUX_IOCTL_RAW, &req);
+  if (info) *info = req.info;
+  if (status) *status = (uint32_t)req.status;
+  return rc;
+}
+
+static inline int t_open_ex(const char *path, int flags) {
+  return open(path, flags);
+}
+
+static inline void t_sleep_ms(int ms) {
+  struct timespec ts;
+
+  ts.tv_sec = ms / 1000;
+  ts.tv_nsec = (long)(ms % 1000) * 1000000L;
+  nanosleep(&ts, NULL);
+}
+
+/* 本进程打开的 fd 数（含 3 个标准流），用来发现用户态 fd 泄漏 */
+static inline int t_fd_count(void) {
+  DIR *d = opendir("/proc/self/fd");
+  struct dirent *e;
+  int n = 0;
+
+  if (!d) return -1;
+  while ((e = readdir(d)) != NULL) if (e->d_name[0] != '.') n++;
+  closedir(d);
+  return n;
+}
+
+#endif /* T_COMMON_H */
