@@ -3,6 +3,7 @@
 #
 # 用法（需要 root）：
 #   sudo sh risk/unload_storm.sh [轮数] [allow_hw]
+#   KO=/path/to/pcie_linux.ko sudo sh risk/unload_storm.sh 20 1
 #
 # 检什么：
 #   - 每轮能否创建 /dev/pcie_base，卸载后节点是否消失
@@ -12,9 +13,9 @@
 set -u
 
 cd "$(dirname "$0")/.." || exit 1
-KO=${1:-../../src/pcie_linux.ko}
-N=${2:-20}
-HW=${3:-0}
+KO=${KO:-../../src/pcie_linux.ko}
+N=${1:-20}
+HW=${2:-0}
 fail=0
 
 [ "$(id -u)" -eq 0 ] || { echo "需要 root"; exit 1; }

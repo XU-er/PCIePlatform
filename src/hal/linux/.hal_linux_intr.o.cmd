@@ -1,0 +1,72 @@
+savedcmd_hal/linux/hal_linux_intr.o := gcc -Wp,-MMD,hal/linux/.hal_linux_intr.o.d -nostdinc -I/usr/src/linux-headers-7.0.0-44-generic/arch/x86/include -I/usr/src/linux-headers-7.0.0-44-generic/arch/x86/include/generated -I/usr/src/linux-headers-7.0.0-44-generic/include -I/usr/src/linux-headers-7.0.0-44-generic/include -I/usr/src/linux-headers-7.0.0-44-generic/arch/x86/include/uapi -I/usr/src/linux-headers-7.0.0-44-generic/arch/x86/include/generated/uapi -I/usr/src/linux-headers-7.0.0-44-generic/include/uapi -I/usr/src/linux-headers-7.0.0-44-generic/include/generated/uapi -include /usr/src/linux-headers-7.0.0-44-generic/include/linux/compiler-version.h -include /usr/src/linux-headers-7.0.0-44-generic/include/linux/kconfig.h -I/usr/src/linux-headers-7.0.0-44-generic/ubuntu/include -include /usr/src/linux-headers-7.0.0-44-generic/include/linux/compiler_types.h -D__KERNEL__ -std=gnu11 -fshort-wchar -funsigned-char -fno-common -fno-PIE -fno-strict-aliasing -mno-sse -mno-mmx -mno-sse2 -mno-3dnow -mno-avx -mno-sse4a -fcf-protection=none -m64 -falign-jumps=1 -falign-loops=1 -mno-80387 -mno-fp-ret-in-387 -mpreferred-stack-boundary=3 -mskip-rax-setup -march=x86-64 -mtune=generic -mno-red-zone -mcmodel=kernel -mstack-protector-guard-reg=gs -mstack-protector-guard-symbol=__ref_stack_chk_guard -Wno-sign-compare -fno-asynchronous-unwind-tables -mindirect-branch=thunk-extern -mindirect-branch-register -mindirect-branch-cs-prefix -mfunction-return=thunk-extern -fno-jump-tables -mharden-sls=all -fpatchable-function-entry=16,16 -fno-delete-null-pointer-checks -O2 -fno-allow-store-data-races -fstack-protector-strong -fno-omit-frame-pointer -fno-optimize-sibling-calls -ftrivial-auto-var-init=zero -fzero-init-padding-bits=all -fno-stack-clash-protection -fzero-call-used-regs=used-gpr -pg -mrecord-mcount -mfentry -DCC_USING_FENTRY -fmin-function-alignment=16 -fstrict-flex-arrays=3 -fms-extensions -fno-strict-overflow -fno-stack-check -fconserve-stack -fno-builtin-wcslen -Wall -Wextra -Wundef -Werror=implicit-function-declaration -Werror=implicit-int -Werror=return-type -Werror=strict-prototypes -Wno-format-security -Wno-trigraphs -Wno-frame-address -Wno-address-of-packed-member -Wmissing-declarations -Wmissing-prototypes -Wframe-larger-than=1024 -Wno-main -Wno-type-limits -Wno-dangling-pointer -Wvla-larger-than=1 -Wno-pointer-sign -Wcast-function-type -Wno-unterminated-string-initialization -Wno-array-bounds -Wno-stringop-overflow -Wno-alloc-size-larger-than -Wimplicit-fallthrough=5 -Werror=date-time -Werror=incompatible-pointer-types -Werror=designated-init -Wenum-conversion -Wunused -Wno-unused-but-set-variable -Wno-unused-const-variable -Wno-packed-not-aligned -Wno-format-overflow -Wno-format-truncation -Wno-stringop-truncation -Wno-override-init -Wno-missing-field-initializers -Wno-shift-negative-value -Wno-maybe-uninitialized -Wno-sign-compare -Wno-unused-parameter -g -gdwarf-5 -I././linux/include -I./. -Wall -DPCIE_LINUX_BUF_MIB=4  -fsanitize=bounds-strict -fsanitize=shift -fsanitize=bool -fsanitize=enum    -DMODULE  -DKBUILD_BASENAME='"hal_linux_intr"' -DKBUILD_MODNAME='"pcie_linux"' -D__KBUILD_MODNAME=pcie_linux -c -o hal/linux/hal_linux_intr.o hal/linux/hal_linux_intr.c  
+
+source_hal/linux/hal_linux_intr.o := hal/linux/hal_linux_intr.c
+
+deps_hal/linux/hal_linux_intr.o := \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/compiler-version.h \
+    $(wildcard include/config/CC_VERSION_TEXT) \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/kconfig.h \
+    $(wildcard include/config/CPU_BIG_ENDIAN) \
+    $(wildcard include/config/BOOGER) \
+    $(wildcard include/config/FOO) \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/compiler_types.h \
+    $(wildcard include/config/DEBUG_INFO_BTF) \
+    $(wildcard include/config/PAHOLE_HAS_BTF_TAG) \
+    $(wildcard include/config/FUNCTION_ALIGNMENT) \
+    $(wildcard include/config/CC_HAS_SANE_FUNCTION_ALIGNMENT) \
+    $(wildcard include/config/X86_64) \
+    $(wildcard include/config/ARM64) \
+    $(wildcard include/config/LD_DEAD_CODE_DATA_ELIMINATION) \
+    $(wildcard include/config/LTO_CLANG) \
+    $(wildcard include/config/HAVE_ARCH_COMPILER_H) \
+    $(wildcard include/config/KCSAN) \
+    $(wildcard include/config/CC_HAS_ASSUME) \
+    $(wildcard include/config/CC_HAS_COUNTED_BY) \
+    $(wildcard include/config/FORTIFY_SOURCE) \
+    $(wildcard include/config/UBSAN_BOUNDS) \
+    $(wildcard include/config/CC_HAS_COUNTED_BY_PTR) \
+    $(wildcard include/config/CC_HAS_MULTIDIMENSIONAL_NONSTRING) \
+    $(wildcard include/config/UBSAN_INTEGER_WRAP) \
+    $(wildcard include/config/CFI) \
+    $(wildcard include/config/ARCH_USES_CFI_GENERIC_LLVM_PASS) \
+    $(wildcard include/config/CC_HAS_BROKEN_COUNTED_BY_REF) \
+    $(wildcard include/config/CC_HAS_ASM_INLINE) \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/compiler-context-analysis.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/compiler_attributes.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/compiler-gcc.h \
+    $(wildcard include/config/ARCH_USE_BUILTIN_BSWAP) \
+    $(wildcard include/config/SHADOW_CALL_STACK) \
+    $(wildcard include/config/KCOV) \
+    $(wildcard include/config/CC_HAS_TYPEOF_UNQUAL) \
+  hal/linux/hal_linux_intr.h \
+  hal/linux/../../core/kint.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/types.h \
+    $(wildcard include/config/HAVE_UID16) \
+    $(wildcard include/config/UID16) \
+    $(wildcard include/config/ARCH_DMA_ADDR_T_64BIT) \
+    $(wildcard include/config/PHYS_ADDR_T_64BIT) \
+    $(wildcard include/config/64BIT) \
+    $(wildcard include/config/ARCH_32BIT_USTAT_F_TINODE) \
+  /usr/src/linux-headers-7.0.0-44-generic/include/uapi/linux/types.h \
+  /usr/src/linux-headers-7.0.0-44-generic/arch/x86/include/generated/uapi/asm/types.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/uapi/asm-generic/types.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/asm-generic/int-ll64.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/uapi/asm-generic/int-ll64.h \
+  /usr/src/linux-headers-7.0.0-44-generic/arch/x86/include/uapi/asm/bitsperlong.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/asm-generic/bitsperlong.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/uapi/asm-generic/bitsperlong.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/uapi/linux/posix_types.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/linux/stddef.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/uapi/linux/stddef.h \
+  /usr/src/linux-headers-7.0.0-44-generic/arch/x86/include/asm/posix_types.h \
+    $(wildcard include/config/X86_32) \
+  /usr/src/linux-headers-7.0.0-44-generic/arch/x86/include/uapi/asm/posix_types_64.h \
+  /usr/src/linux-headers-7.0.0-44-generic/include/uapi/asm-generic/posix_types.h \
+  hal/linux/../hal.h \
+  hal/linux/../hal_intr.h \
+  linux/include/profile/active.h \
+  linux/include/profile/../../../profile/active.h \
+
+hal/linux/hal_linux_intr.o: $(deps_hal/linux/hal_linux_intr.o)
+
+$(deps_hal/linux/hal_linux_intr.o):

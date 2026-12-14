@@ -58,7 +58,7 @@ static void *reader(void *arg) {
     struct pollfd p = { .fd = t_fd, .events = POLLIN };
 
     if (poll(&p, 1, 100) > 0 && (p.revents & POLLIN))
-      (void)read(t_fd, &id, sizeof(id));
+      if (read(t_fd, &id, sizeof(id)) < 0) { /* 暂时没有事件 */ }
   }
   return NULL;
 }

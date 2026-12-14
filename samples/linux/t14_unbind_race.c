@@ -72,7 +72,7 @@ static void *read_worker(void *arg) {
         g_stop = 1;
       } else if (pf.revents & POLLIN) {
         uint32_t id;
-        (void)read(t_fd, &id, sizeof(id));
+        if (read(t_fd, &id, sizeof(id)) < 0) { /* 暂时没有事件 */ }
       }
     }
   }

@@ -58,21 +58,26 @@ int main(void) {
   if (t_open() != 0) { printf("  [SKIP] 设备不存在\n"); return 77; }
   hw = t_allow_hw();
 
-  if (read_bar0_len(&bar0) != 0 || bar0 == 0 || (bar0 % 4u) != 0 || bar0 > (1u << 20)) {
-    t_skip("PIO 整段 BAR0 边界", "读不到 bar0_len 或长度异常");
+  /* 128 MiB 的 BAR 整段读一遍太慢，改成测“最后一个 DWORD / 越界一个 DWORD”。 */
+  if (read_bar0_len(&bar0) != 0 || bar0 < 8 || (bar0 % 4u) != 0) {
+    t_skip("PIO 末尾边界", "读不到 bar0_len 或长度异常");
   } else {
-    buf = malloc((size_t)bar0);
-    if (!buf) { printf("  [FAIL] 内存不足\n"); return 1; }
-    pio.addr = 0;
-    pio.size = (uint32_t)(bar0 / 4u);
-    rc = t_call(C_READ_DWORDS, &pio, sizeof(pio), buf, (uint32_t)bar0, &info, &st);
-    t_expect_ok("PIO 读 addr+size*4 == BAR0 长度（放行）", rc, st);
+    uint32_t one[2] = { 0, 0 };
 
-    pio.size = (uint32_t)(bar0 / 4u) + 1u;
-    rc = t_call(C_READ_DWORDS, &pio, sizeof(pio), buf, (uint32_t)(bar0 + 4u), &info, &st);
-    t_expect_fail("PIO 读 addr+size*4 == BAR0+4（拒绝）", rc, st, EINVAL, ST_INVALID_PARM);
-    free(buf);
-    buf = NULL;
+    pio.addr = (uint32_t)(bar0 - 4u);
+    pio.size = 1;
+    rc = t_call(C_READ_DWORDS, &pio, sizeof(pio), one, 4, &info, &st);
+    t_expect_ok("PIO 读最后一个 DWORD（放行）", rc, st);
+
+    pio.addr = (uint32_t)bar0;
+    pio.size = 1;
+    rc = t_call(C_READ_DWORDS, &pio, sizeof(pio), one, 4, &info, &st);
+    t_expect_fail("PIO 读越过 BAR0 末尾（拒绝）", rc, st, EINVAL, ST_INVALID_PARM);
+
+    pio.addr = (uint32_t)(bar0 - 4u);
+    pio.size = 2;
+    rc = t_call(C_READ_DWORDS, &pio, sizeof(pio), one, 8, &info, &st);
+    t_expect_fail("PIO 跨过 BAR0 末尾（拒绝）", rc, st, EINVAL, ST_INVALID_PARM);
   }
 
   buf = malloc(SLOT_BYTES + 8u);

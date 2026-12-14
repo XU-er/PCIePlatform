@@ -13,7 +13,7 @@ struct pio_para { uint32_t addr, size; };
 
 int main(void) {
   struct pio_para p = { 0x04002108u, 1 };
-  uint32_t v = 0, info = 0, st = 0;
+  uint32_t v = 0;
   int i, fds[4];
   int before, after;
 
