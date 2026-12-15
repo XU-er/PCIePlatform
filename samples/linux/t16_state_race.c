@@ -54,8 +54,15 @@ int main(void) {
     r2 = t_call(C_DMA_READ, &p, sizeof(p), NULL, 0, &info, &st);
 
     if (r1 != 0) { t_no("第 1 次 DMA 发起", "第 %d 轮失败", i); break; }
-    if (r2 == 0) both++;
-    else blocked++;
+    if (r2 == 0) {
+      both++;
+    } else if (errno == EIO && st == ST_UNSUCCESS) {
+      blocked++;
+    } else {
+      t_no("第 2 次 DMA 的拒绝语义", "第 %d 轮 errno=%d(%s) status=0x%08X",
+           i, errno, strerror(errno), st);
+      break;
+    }
 
     if (t_wait_fd(efd, 3000) == 0) { t_no("DMA 完成事件", "第 %d 轮超时", i); break; }
     /* 若第二次也发起成功，会有第二个完成事件；等掉它，避免下一轮撞上忙状态 */

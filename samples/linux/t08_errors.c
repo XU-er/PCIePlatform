@@ -10,7 +10,7 @@ struct dma_para { uint32_t type, addr, size; };
 int main(void) {
   struct pio_para pio;
   struct dma_para dma;
-  uint8_t *big = NULL, *big_out = NULL;
+  uint8_t *big = NULL, *big_out = NULL, *all_out = NULL;
   uint32_t out[4];
   uint32_t info = 0, st = 0;
   uint64_t zero = 0;
@@ -23,7 +23,8 @@ int main(void) {
 
   big = malloc(SLOT_BYTES + 8u);
   big_out = malloc(SLOT_BYTES + 8u);
-  if (!big || !big_out) { printf("  [FAIL] 内存不足\n"); return 1; }
+  all_out = malloc(ALL_BYTES);       /* READ_ALL 的 out_len 是 16 MiB，不能复用 4 MiB 缓冲 */
+  if (!big || !big_out || !all_out) { printf("  [FAIL] 内存不足\n"); return 1; }
 
   rc = t_call(0x66AA1FFFu, NULL, 0, NULL, 0, &info, &st);
   t_expect_fail("未知 IOCTL 码", rc, st, ENOTTY, ST_INVALID_REQ);
@@ -89,7 +90,7 @@ int main(void) {
   rc = t_call(C_READ_UPLOAD_DATA, NULL, 0, big_out, SLOT_BYTES - 1u, &info, &st);
   t_expect_fail("READ_UPLOAD_DATA 出参不足", rc, st, EIO, ST_UNSUCCESS);
 
-  rc = t_call(C_READ_ALL_UPDATE, NULL, 0, big_out, ALL_BYTES - 1u, &info, &st);
+  rc = t_call(C_READ_ALL_UPDATE, NULL, 0, all_out, ALL_BYTES - 1u, &info, &st);
   t_expect_fail("READ_ALL 出参不足", rc, st, EIO, ST_UNSUCCESS);
 
   rc = t_call(C_SET_DMA_EVENT, NULL, 0, NULL, 0, &info, &st);

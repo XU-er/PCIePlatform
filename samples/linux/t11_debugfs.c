@@ -66,16 +66,18 @@ int main(void) {
 
   /* 重新读一遍做字段检查（上面 strtok 改过 body） */
   f = fopen(path, "r");
-  if (f) {
-    n = fread(body, 1, sizeof(body) - 1, f);
-    fclose(f);
-    body[n] = 0;
-    for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
-      char name[64];
-      snprintf(name, sizeof(name), "字段 %s 存在", keys[i]);
-      if (strstr(body, keys[i])) t_ok(name);
-      else t_no(name, "未找到");
-    }
+  if (!f) {
+    t_no("第二次打开 debugfs", "fopen 失败，无法做数值检查");
+    return t_summary("t11_debugfs");
+  }
+  n = fread(body, 1, sizeof(body) - 1, f);
+  fclose(f);
+  body[n] = 0;
+  for (i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+    char name[64];
+    snprintf(name, sizeof(name), "字段 %s 存在", keys[i]);
+    if (strstr(body, keys[i])) t_ok(name);
+    else t_no(name, "未找到");
   }
 
   /* 只查字段名存在会放过 irq: total=0 这种情况，这里解析具体数值 */

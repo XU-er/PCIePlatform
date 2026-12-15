@@ -41,7 +41,7 @@ static int errno_ok(int e) {
 
 int main(void) {
   static const uint32_t lens[] = { 0, 1, 4, 8, 12, 64, 4096, 0x100000u };
-  uint8_t buf[4096];
+  static uint8_t buf[0x100000u];   /* 与 lens[] 最大值一致，否则 1 MiB 回拷会踩栈 */
   unsigned nb = 0;
   int i, ok = 0, rej = 0, bad = 0;
 

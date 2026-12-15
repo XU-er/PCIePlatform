@@ -19,7 +19,6 @@ static const uint32_t regs[] = {
 int main(void) {
   struct pio_para p;
   uint32_t out[4];
-  uint32_t seen[8];
   uint32_t info = 0, st = 0;
   int all_ff = 1;
   unsigned i;
@@ -38,7 +37,6 @@ int main(void) {
     if (t_expect_ok(name, rc, st)) {
       if (info != 1) t_no("info 应为 DWORD 个数 1", "info=%u", info);
       else t_ok("info=1");
-      seen[i] = out[0];
       if (out[0] != 0xFFFFFFFFu) all_ff = 0;
     }
   }

@@ -39,6 +39,12 @@ if ! lsmod 2>/dev/null | grep -q '^pcie_linux '; then
 fi
 for _i in 1 2 3 4 5; do [ -e /dev/pcie_base ] && break; sleep 1; done
 
+# 模块若本来就是 allow_hw=0 加载的，t04 会内部 SKIP 并返回 0，DMA 项就变成假 PASS
+if [ "$(cat /sys/module/pcie_linux/parameters/allow_hw 2>/dev/null)" != "Y" ]; then
+    echo "[FAIL] 模块当前 allow_hw!=1，DMA 项无法验证（先 rmmod 再以 allow_hw=1 加载）"
+    exit 3
+fi
+
 echo "== 当前状态 =="
 lsmod | grep '^pcie_linux ' || echo "  (模块未加载)"
 ls -l /dev/pcie_base 2>/dev/null || echo "  (无 /dev/pcie_base)"
@@ -46,6 +52,7 @@ ls -l /dev/pcie_base 2>/dev/null || echo "  (无 /dev/pcie_base)"
 echo "== 唤醒前 =="
 pio_case
 dma_case
+if [ -x ./t22_pm_state ]; then ./t22_pm_state; else echo "  [SKIP] t22_pm_state 未编译"; fi
 
 echo "== 进入 S3（10 秒），若 2 分钟没回来请手动唤醒或强制重启 =="
 date
@@ -58,6 +65,7 @@ sleep 3
 echo "== 唤醒后 =="
 pio_case
 dma_case
+if [ -x ./t22_pm_state ]; then ./t22_pm_state; else echo "  [SKIP] t22_pm_state 未编译"; fi
 
 echo "== 相关 dmesg =="
 dmesg | grep -iE "pcie_linux|PM: suspend|PM: resume|wiphy_resume|i915.*resume" | tail -20

@@ -119,7 +119,7 @@ int main(void) {
         t_no("poll/read 通道收到 DMA 事件", "3s 超时");
       }
     } else {
-      t_skip("poll/read 通道收到 DMA 事件", "DMA 发起失败");
+      t_no("poll/read 通道收到 DMA 事件", "DMA 发起失败，无法判定");
     }
   } else {
     t_skip("poll/read 通道收到 DMA 事件", "allow_hw=0");

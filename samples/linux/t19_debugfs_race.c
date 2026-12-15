@@ -50,7 +50,7 @@ int main(void) {
 
   printf("== t19_debugfs_race：拆卸中持续读 debugfs ==\n");
   if (t_open() != 0) { printf("  [SKIP] 设备不存在\n"); return 77; }
-  if (!path) { printf("  [SKIP] 找不到 debugfs 节点\n"); return 77; }
+  if (!path) { printf("  [SKIP] 找不到 debugfs 节点\n"); close(t_fd); return 77; }
   printf("  读取 %s；请在另一个终端 unbind\n", path);
 
   pthread_create(&th, NULL, reader, (void *)path);

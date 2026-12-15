@@ -37,7 +37,8 @@ while [ "$i" -le "$N" ]; do
         fail=1
         break
     fi
-    sleep 0.2
+    _w=0
+    while [ "$_w" -lt 25 ] && [ ! -e /dev/pcie_base ]; do sleep 0.2; _w=$((_w + 1)); done
 
     if [ ! -e /dev/pcie_base ]; then
         echo "[FAIL] 第 ${i} 轮没有 /dev/pcie_base"
@@ -55,6 +56,8 @@ while [ "$i" -le "$N" ]; do
         fail=1
         break
     fi
+    _w=0
+    while [ "$_w" -lt 25 ] && [ -e /dev/pcie_base ]; do sleep 0.2; _w=$((_w + 1)); done
     if [ -e /dev/pcie_base ]; then
         echo "[FAIL] 第 ${i} 轮卸载后节点还在"
         fail=1
@@ -89,5 +92,9 @@ else
     echo "[SKIP] 没有 CMA（CmaTotal=0），跳过漂移判定"
 fi
 
-if [ "$fail" -eq 0 ]; then echo "== 风暴测试通过（${N} 轮）=="; else echo "== 风暴测试失败 =="; fi
+if [ "$fail" -eq 0 ]; then
+    echo "== 风暴测试通过（$((i - 1)) 轮）=="
+else
+    echo "== 风暴测试失败（已完成 $((i - 1)) 轮）=="
+fi
 exit "$fail"

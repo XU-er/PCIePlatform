@@ -43,6 +43,8 @@ int main(void) {
     if (fds[i] < 0) { t_no("同时打开 4 个 fd", "第 %d 个失败", i); break; }
   }
   if (i == 4) {
+    int bad = 0;
+
     t_ok("同时打开 4 个 fd");
     for (i = 0; i < 4; i++) {
       struct pcie_linux_ioctl_req req;
@@ -55,9 +57,12 @@ int main(void) {
       req.in_ptr = (uint64_t)(uintptr_t)&p;
       req.out_ptr = (uint64_t)(uintptr_t)&v;
       rc = ioctl(fds[i], PCIE_LINUX_IOCTL_RAW, &req);
-      if (rc != 0 || req.status != ST_OK) t_no("多 fd 各自可用", "fd[%d] rc=%ld", i, rc);
+      if (rc != 0 || req.status != ST_OK) {
+        bad = 1;
+        t_no("多 fd 各自可用", "fd[%d] rc=%ld", i, rc);
+      }
     }
-    t_ok("多 fd 各自可用");
+    if (!bad) t_ok("多 fd 各自可用");
     for (i = 3; i >= 0; i--) close(fds[i]);
     t_ok("逆序关闭 4 个 fd");
   }
