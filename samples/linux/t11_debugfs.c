@@ -78,5 +78,31 @@ int main(void) {
     }
   }
 
+  /* 只查字段名存在会放过 irq: total=0 这种情况，这里解析具体数值 */
+  {
+    char *p = strstr(body, "irq: total=");
+    int t = -1, nn = -1, dd = -1;
+
+    if (!p || sscanf(p, "irq: total=%d none=%d dpc=%d", &t, &nn, &dd) != 3)
+      t_no("irq 计数可解析", "没有 irq: total=/none=/dpc=");
+    else if (t < 0 || nn < 0 || dd < 0)
+      t_no("irq 计数可解析", "total=%d none=%d dpc=%d", t, nn, dd);
+    else
+      t_ok("irq 计数可解析");
+  }
+  {
+    char *p = strstr(body, "up_buf[0]: dma=0x");
+    unsigned long long a = 0;
+
+    if (!p || sscanf(p, "up_buf[0]: dma=0x%llx", &a) != 1)
+      t_no("up_buf[0] 地址可解析", "没有该行");
+    else if (a == 0)
+      t_no("up_buf[0] 地址非 0", "dma=0");
+    else if (a > 0xFFFFFFFFull)
+      t_no("up_buf[0] 在 32 位 DMA 范围内", "dma=0x%llx", a);
+    else
+      t_ok("up_buf[0] 在 32 位 DMA 范围内");
+  }
+
   return t_summary("t11_debugfs");
 }

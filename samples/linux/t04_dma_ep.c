@@ -71,8 +71,17 @@ int main(void) {
   p.type = 0; p.addr = DEMO_DDR_ADDR; p.size = DEMO_DW;
   rc = t_call(C_DMA_WRITE, &p, sizeof(p), NULL, 0, &info, &st);
   if (t_expect_ok("DMA_WRITE（out_len=0）被接受", rc, st)) {
-    if (t_wait_fd(efd, 3000) > 0) t_ok("收到 DMA 完成事件");
-    else t_no("收到 DMA 完成事件", "3s 超时");
+    if (t_wait_fd(efd, 3000) > 0) {
+      t_ok("收到 DMA 完成事件");
+      /* 关键：把共享缓冲改写成 0xCC。
+       * 这样 DMA_READ 若没真正搬数据，回读就是 0xCC，比对必然失败；
+       * 否则“写也没动、读也没动”也会因为缓冲里还是原图案而假通过。 */
+      memset(buf, 0xCC, n);
+      rc = t_call(C_DMA_BUF_WRITE, buf, (uint32_t)n, NULL, 0, &info, &st);
+      t_expect_ok("DMA_WRITE 后覆盖共享缓冲", rc, st);
+    } else {
+      t_no("收到 DMA 完成事件", "3s 超时");
+    }
   }
 
   /* ---- DMA_READ 回读并比对 ---- */

@@ -23,7 +23,8 @@ fail=0
 
 cmafree() { awk '/^CmaFree:/{print $2}' /proc/meminfo; }
 base=$(cmafree)
-echo "CmaFree 基线: ${base} kB，共 ${N} 轮，allow_hw=${HW}"
+cmatot=$(awk '/^CmaTotal:/{print $2}' /proc/meminfo)
+echo "CmaFree 基线: ${base} kB  CmaTotal: ${cmatot} kB，共 ${N} 轮，allow_hw=${HW}"
 if lsmod | grep -q '^pcie_linux '; then rmmod pcie_linux || exit 3; fi
 
 dmesg > /tmp/pcie_dmesg_before.txt 2>/dev/null || true
@@ -77,11 +78,15 @@ fi
 after=$(cmafree)
 delta=$((after - base))
 echo "卸载后 CmaFree: ${after} kB，回差 ${delta} kB"
-if [ "$delta" -le 512 ]; then
-    echo "[PASS] CMA 无累积漂移"
+if [ "${cmatot:-0}" -gt 0 ]; then
+    if [ "$delta" -le 512 ]; then
+        echo "[PASS] CMA 无累积漂移"
+    else
+        echo "[FAIL] CMA 回差 ${delta} kB"
+        fail=1
+    fi
 else
-    echo "[FAIL] CMA 回差 ${delta} kB"
-    fail=1
+    echo "[SKIP] 没有 CMA（CmaTotal=0），跳过漂移判定"
 fi
 
 if [ "$fail" -eq 0 ]; then echo "== 风暴测试通过（${N} 轮）=="; else echo "== 风暴测试失败 =="; fi

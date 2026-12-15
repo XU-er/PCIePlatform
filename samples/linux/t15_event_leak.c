@@ -34,7 +34,8 @@ int main(void) {
   int efd, i, k, fail = 0;
   long rc;
 
-  printf("== t15_event_leak：事件注册/注销循环 ==\n");
+  printf("== t15_event_api：事件注册/注销调用（不验证引用计数） ==\n");
+  printf("  注意：本用例只验证调用返回；引用泄漏需要 kmemleak 或驱动计数器\n");
   if (t_open() != 0) { printf("  [SKIP] 设备不存在\n"); return 77; }
 
   efd = eventfd(0, 0);
@@ -44,8 +45,8 @@ int main(void) {
     if (!set_ev(C_SET_DMA_EVENT, efd)) { fail++; break; }
     if (!clear_ev(C_CLEAR_DMA_EVENT)) { fail++; break; }
   }
-  if (fail == 0) t_ok("2000 轮 SET/CLEAR DMA 事件");
-  else t_no("2000 轮 SET/CLEAR DMA 事件", "第 %d 轮失败", i);
+  if (fail == 0) t_ok("2000 轮 SET/CLEAR DMA 调用成功");
+  else t_no("2000 轮 SET/CLEAR DMA 调用成功", "第 %d 轮失败", i);
 
   for (k = 0; k < (int)(sizeof(pairs) / sizeof(pairs[0])); k++) {
     char name[64];
@@ -53,7 +54,7 @@ int main(void) {
     for (i = 0; i < 500; i++) {
       if (!set_ev(pairs[k].set, efd) || !clear_ev(pairs[k].clr)) { fail++; break; }
     }
-    snprintf(name, sizeof(name), "500 轮 SET/CLEAR %s 事件", pairs[k].name);
+    snprintf(name, sizeof(name), "500 轮 SET/CLEAR %s 调用成功", pairs[k].name);
     if (fail == 0) t_ok(name);
     else t_no(name, "第 %d 轮失败", i);
   }
@@ -66,8 +67,8 @@ int main(void) {
     rc = t_call(C_EC_UART_CLEAR_EVENT, NULL, 0, NULL, 0, &info, &st);
     if (rc != 0 || st != ST_OK) { fail++; break; }
   }
-  if (fail == 0) t_ok("500 轮 UART 事件注册/注销");
-  else t_no("500 轮 UART 事件注册/注销", "第 %d 轮失败", i);
+  if (fail == 0) t_ok("500 轮 UART 事件调用成功");
+  else t_no("500 轮 UART 事件调用成功", "第 %d 轮失败", i);
 
   /* 故意留一个注册不注销：验证 remove 时能收走（kmemleak 侧看） */
   (void)set_ev(C_SET_DMA_EVENT, efd);
@@ -76,5 +77,5 @@ int main(void) {
 
   close(efd);
   close(t_fd);
-  return t_summary("t15_event_leak");
+  return t_summary("t15_event_api");
 }

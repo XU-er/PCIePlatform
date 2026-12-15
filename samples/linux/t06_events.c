@@ -72,10 +72,11 @@ int main(void) {
   if (clear_event0(C_CLEAR_DMA_EVENT)) t_ok("CLEAR_DMA_EVENT 注销成功");
   else t_no("CLEAR_DMA_EVENT 注销成功", "调用失败");
 
-  if (set_event(C_SET_PROBE_EVENT, efd)) t_ok("SET_PROBE_EVENT 注册成功");
-  else t_no("SET_PROBE_EVENT 注册成功", "调用失败");
-  if (clear_event0(C_CLEAR_PROBE_EVENT)) t_ok("CLEAR_PROBE_EVENT 注销成功");
-  else t_no("CLEAR_PROBE_EVENT 注销成功", "调用失败");
+  /* 没有硬件触发源，只能验证“调用返回成功”，不能证明真的注册/注销了 */
+  if (set_event(C_SET_PROBE_EVENT, efd)) t_ok("SET_PROBE_EVENT 调用成功（未验证注册）");
+  else t_no("SET_PROBE_EVENT 调用成功（未验证注册）", "调用失败");
+  if (clear_event0(C_CLEAR_PROBE_EVENT)) t_ok("CLEAR_PROBE_EVENT 调用成功（未验证注销）");
+  else t_no("CLEAR_PROBE_EVENT 调用成功（未验证注销）", "调用失败");
 
   /* ---- CLEAR 之后 eventfd 不再被点亮 ---- */
   if (hw == 1) {
@@ -84,14 +85,22 @@ int main(void) {
     } else if (clear_event0(C_CLEAR_DMA_EVENT) == 0) {
       t_no("再次 CLEAR_DMA_EVENT", "调用失败");
     } else {
+      uint32_t ev = 0;
+
+      t_drain(t_fd);
       rc = t_call(C_DMA_WRITE, &p, sizeof(p), NULL, 0, &info, &st);
       if (rc == 0 && st == ST_OK) {
-        int v = t_wait_fd(efd, 1500);
-        if (v == 0) t_ok("CLEAR 后 eventfd 不再收到通知");
-        else t_no("CLEAR 后 eventfd 不再收到通知", "仍收到计数 %d", v);
-        (void)t_wait_read(t_fd, &id, 3000); /* 让 DMA 状态回到 IDLE */
+        /* 必须先确认这次 DMA 真的完成：没完成就不会有通知，
+         * 直接判 PASS 就是假通过。 */
+        if (!t_wait_read(t_fd, &ev, 3000)) {
+          t_no("CLEAR 后 eventfd 不再收到通知", "DMA 完成事件未到，无法判定");
+        } else {
+          int v = t_wait_fd(efd, 800);
+          if (v == 0) t_ok("CLEAR 后 eventfd 不再收到通知");
+          else t_no("CLEAR 后 eventfd 不再收到通知", "仍收到计数 %d", v);
+        }
       } else {
-        t_skip("CLEAR 后 eventfd 不再收到通知", "DMA 发起失败");
+        t_no("CLEAR 后 eventfd 不再收到通知", "DMA 发起失败，无法判定");
       }
     }
   } else {

@@ -64,6 +64,17 @@ int main(void) {
   } else {
     uint32_t one[2] = { 0, 0 };
 
+    /* 先确认链路不是断的：断开时读回全 1，但返回码仍是 0 */
+    pio.addr = 0x04000140u;
+    pio.size = 1;
+    rc = t_call(C_READ_DWORDS, &pio, sizeof(pio), one, 4, &info, &st);
+    if (rc == 0 && st == ST_OK && one[0] == 0xFFFFFFFFu)
+      t_no("PIO 链路检查", "int_status=0xFFFFFFFF，疑似链路断开");
+    else if (rc == 0 && st == ST_OK)
+      t_ok("PIO 链路检查");
+    else
+      t_no("PIO 链路检查", "rc=%ld status=0x%08X", rc, st);
+
     pio.addr = (uint32_t)(bar0 - 4u);
     pio.size = 1;
     rc = t_call(C_READ_DWORDS, &pio, sizeof(pio), one, 4, &info, &st);

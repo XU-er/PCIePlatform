@@ -45,7 +45,10 @@ int main(void) {
     if (t_expect_ok("UPLOAD_START", rc, st)) {
       rc = t_call(C_READ_UPLOAD_DATA, NULL, 0, slot, SLOT_BYTES, &info, &st);
       if (rc == 0 && st == ST_OK) {
-        t_ok("启动后读到一帧（设备正在出帧）");
+        if (info == 0 || info > SLOT_BYTES)
+          t_no("启动后读到一帧", "info=%u 不在 1..4 MiB", info);
+        else
+          t_ok("启动后读到一帧（长度合理）");
       } else if (errno == EIO && st == ST_UNSUCCESS) {
         t_ok("空环读返回 0xC0000001");
       } else {

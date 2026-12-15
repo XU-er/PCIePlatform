@@ -20,6 +20,8 @@ int main(void) {
   rc = t_call(C_GET_VERSION, NULL, 0, ver, sizeof(ver), &info, &st);
   if (t_expect_ok("GET_VERSION 成功", rc, st)) {
     printf("       版本串=\"%s\" info=%u\n", ver, info);
+    if (info != 64) t_no("GET_VERSION info=64", "info=%u", info);
+    else t_ok("GET_VERSION info=64");
     if (strlen(ver) == 0) {
       t_no("版本串非空", "读到空串");
     } else if (strchr(ver, '.') == NULL) {

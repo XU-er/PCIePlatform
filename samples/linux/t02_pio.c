@@ -19,7 +19,9 @@ static const uint32_t regs[] = {
 int main(void) {
   struct pio_para p;
   uint32_t out[4];
+  uint32_t seen[8];
   uint32_t info = 0, st = 0;
+  int all_ff = 1;
   unsigned i;
   long rc;
 
@@ -36,7 +38,16 @@ int main(void) {
     if (t_expect_ok(name, rc, st)) {
       if (info != 1) t_no("info 应为 DWORD 个数 1", "info=%u", info);
       else t_ok("info=1");
+      seen[i] = out[0];
+      if (out[0] != 0xFFFFFFFFu) all_ff = 0;
     }
+  }
+
+  /* 链路断开时 readl 返回全 1，而返回码仍是 0 —— 只看 rc 会假通过。 */
+  if (all_ff) {
+    t_no("读回值不是全 0xFFFFFFFF", "五个寄存器全是 0xFFFFFFFF，疑似链路断开");
+  } else {
+    t_ok("读回值不是全 0xFFFFFFFF");
   }
 
   p.addr = 0x04000340u;
