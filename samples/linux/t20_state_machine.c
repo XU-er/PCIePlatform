@@ -81,12 +81,13 @@ int main(void) {
 
     if (t_wait_read(t_fd, &id, 10000)) t_ok("迟到完成事件到达（CLEAR 不阻止硬件完成）");
     else t_skip("迟到完成事件", "10s 内未到达");
-    (void)t_wait_fd(g_efd, 300);
 
     rc = t_call(C_DMA_READ, &small, sizeof(small), NULL, 0, &info, &st);
     if (t_expect_ok("CLEAR 后可以重新发起 DMA（状态已复位）", rc, st)) {
-      if (t_wait_fd(g_efd, 5000) > 0) t_ok("重新发起的 DMA 完成");
-      else t_no("重新发起的 DMA 完成", "5s 超时");
+      /* CLEAR 已注销 eventfd（Windows 的 ClearEvent 同样只解引用句柄），
+       * 完成事件只剩 read() 通道可观测。 */
+      if (t_wait_read(t_fd, &id, 5000)) t_ok("重新发起的 DMA 完成（read 通道）");
+      else t_no("重新发起的 DMA 完成（read 通道）", "5s 超时");
     }
   } else {
     t_skip("传输中 CLEAR_DMA_EVENT", "读没发起");
